@@ -164,9 +164,7 @@ process annovar{
 workflow{
 reads = Channel.fromPath(params.reads)
 read_pairs = Channel.fromFilePairs(params.reads)
-//fastqc_input = read_pairs
-//    .map{id, reads -> reads}
-//    .flatten()
+
 fastqc(reads)
 
 fastp_out = fastp(read_pairs)
