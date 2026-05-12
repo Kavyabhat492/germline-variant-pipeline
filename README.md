@@ -44,7 +44,7 @@ NIST7035_TAAGGCGA_L001.avinput
 NIST7035_TAAGGCGA_L001_annotated.hg38_multianno.txt
 
 ## Directory Structure
-`text
+```text
 /germline_pipeline/
 .
 ├── README.md
