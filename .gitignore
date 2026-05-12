@@ -1,0 +1,14 @@
+scripts/work/
+.nextflow*
+*.log
+data/
+alignment/
+trimmed/
+results/
+annovar/
+qc/
+*.bam
+*.sam
+*.vcf
+*.gz
+*.zip
