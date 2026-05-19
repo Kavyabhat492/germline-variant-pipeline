@@ -1,7 +1,7 @@
 nextflow.enable.dsl=2
 
 process fastqc{
-    publishDir "../qc/", mode: "copy"
+    publishDir "qc/", mode: "copy"
 
     input:
     path reads 
@@ -18,9 +18,9 @@ process fastqc{
 }
 
 process fastp{
-    publishDir "../trimmed/", pattern: "*_trimmed.fastq.gz", mode: 'copy'
-    publishDir "../qc/", pattern: "*.html", mode: 'copy'
-    publishDir "../qc/", pattern: "*.json", mode: 'copy'
+    publishDir "trimmed/", pattern: "*_trimmed.fastq.gz", mode: 'copy'
+    publishDir "qc/", pattern: "*.html", mode: 'copy'
+    publishDir "qc/", pattern: "*.json", mode: 'copy'
     
     input:
     tuple val(sample_id), path(reads)
@@ -44,7 +44,7 @@ process fastp{
 }
 
 process bwa_align{
-    publishDir "../alignment/", pattern: "*.sam", mode: 'copy'
+    publishDir "alignment/", pattern: "*.sam", mode: 'copy'
 
     input:
     tuple val(sample_id), path(reads)
@@ -61,7 +61,7 @@ process bwa_align{
 }
 
 process sam_bam{
-    publishDir "../alignment/", pattern: "*.bam", mode: 'copy'
+    publishDir "alignment/", pattern: "*.bam", mode: 'copy'
     
     input:
     tuple val(sample_id), path(sam)
@@ -77,7 +77,7 @@ process sam_bam{
 }
 
 process sorted_bam{
-    publishDir "../alignment/", pattern: "*.sorted.bam", mode: "copy"
+    publishDir "alignment/", pattern:"*.sorted.bam", mode: "copy"
 
     input:
     tuple val(sample_id), path(bam)
@@ -93,7 +93,7 @@ process sorted_bam{
 }
 
 process bam_index{
-    publishDir "../alignment/", pattern: "*.bai", mode: "copy"
+    publishDir "alignment/", pattern: "*.bai", mode: "copy"
 
     input:
     tuple val(sample_id), path(bam)
@@ -109,8 +109,83 @@ process bam_index{
 
 }
 
-process vcf{
-    publishDir "../results/", pattern: "*.vcf", mode: "copy"
+process add_read_groups{
+    publishDir "alignment/", pattern: "*.rg.bam", mode: "copy"
+
+    input:
+    tuple val(sample_id), path(bam)
+
+    output:
+    tuple  val(sample_id), path("${sample_id}.rg.bam") 
+
+    script:
+    """
+    gatk AddOrReplaceReadGroups\
+    -I ${bam} \
+    -O ${sample_id}.rg.bam \
+    -RGID ${sample_id} \
+    -RGLB lib1 \
+    -RGPL ILLUMINA \
+    -RGPU unit1 \
+    -RGSM ${sample_id}
+    """
+}
+
+process add_read_group_index{
+    publishDir "alignment/", pattern: "*.rg.bai", mode: "copy"
+
+    input:
+    tuple val(sample_id), path(bam)
+
+    output:
+    tuple val(sample_id), path("${sample_id}.rg.bam.bai")
+
+    script:
+    """
+    samtools index ${bam}
+
+    """
+
+}
+
+process mark_duplicates{
+    publishDir "alignment/", pattern: "*.dedup.bam", mode: "copy"
+ 
+    input:
+    tuple val(sample_id), path(bam)
+ 
+    output:
+    tuple val(sample_id), path("${sample_id}.dedup.bam")
+
+    script:
+    """
+    gatk MarkDuplicates \
+    -I ${bam} \
+    -O ${sample_id}.dedup.bam \
+    -M ${sample_id}.metrics.txt
+
+    """
+}
+
+process mark_duplicates_index{
+    publishDir "alignment/", pattern: "*.dedup.bai", mode: "copy"
+
+    input:
+    tuple val(sample_id), path(bam)
+
+    output:
+    tuple val(sample_id), path(bam), path("${sample_id}.dedup.bam.bai")
+
+    script:
+    """
+    samtools index ${bam}
+
+    """
+
+}
+
+process bcftools_vcf{
+    publishDir "results/", pattern: "*.vcf", mode: "copy"
 
     input:
     tuple val(sample_id), path(bam)
@@ -126,25 +201,65 @@ process vcf{
     """  
 }
 
-process convert_avinput{
-    publishDir "../annovar/", pattern: "*.avinput", mode: "copy"
+process gatk_haplotype_vcf{
+    publishDir "results/", pattern: "*.gatk.vcf", mode: "copy"
+
+    input:
+    tuple val(sample_id), path(bam), path(bai)
+    path(ref)
+    path(ref_fai)
+    path(ref_dict)
+
+
+    output:
+    tuple val(sample_id), path("${sample_id}.gatk.vcf")
+
+    script:
+    """
+    gatk HaplotypeCaller \
+    -I ${bam} \
+    -R ${ref} \
+    -O ${sample_id}.gatk.vcf
+
+    """
+}
+
+process convert_bcf_avinput{
+    publishDir "annovar/", pattern: "*.bcf.avinput", mode: "copy"
 
     input:
     tuple val(sample_id), path(vcf)
     val(avinput)    
 
     output:
-    tuple val(sample_id), path("${sample_id}.avinput")
+    tuple val(sample_id), path("${sample_id}.bcf.avinput")
 
     script:
     """
-    perl ${avinput} -format vcf4 ${vcf} > ${sample_id}.avinput
+    perl ${avinput} -format vcf4 ${vcf} > ${sample_id}.bcf.avinput
 
     """  
 }
 
-process annovar{
-    publishDir "../annovar/", pattern: "*annotated*", mode: "copy"
+process convert_gatk_avinput{
+    publishDir "annovar/", pattern: "*.gatk.avinput", mode: "copy"
+
+    input:
+    tuple val(sample_id), path(vcf)
+    val(avinput)
+
+    output:
+    tuple val(sample_id), path("${sample_id}.gatk.avinput")
+
+    script:
+    """
+    perl ${avinput} -format vcf4 ${vcf} > ${sample_id}.gatk.avinput
+
+    """
+}
+
+process bcf_annovar{
+    publishDir "annovar/", pattern: "*_bcf_annotated*", mode: "copy"
 
     input:
     tuple val(sample_id), path(avinput)
@@ -152,11 +267,29 @@ process annovar{
     val(humandb)    
 
     output:
-    tuple val(sample_id), path("${sample_id}_annotated*")
+    tuple val(sample_id), path("${sample_id}_bcf_annotated*")
 
     script:
     """
-    perl ${annovar} ${avinput} ${humandb} -buildver hg38 -out ${sample_id}_annotated -remove -protocol refGene -operation g -nastring . 
+    perl ${annovar} ${avinput} ${humandb} -buildver hg38 -out ${sample_id}_bcf_annotated -remove -protocol refGene -operation g -nastring . 
+
+    """
+}
+
+process gatk_annovar{
+    publishDir "annovar/", pattern: "*_gatk_annotated*", mode: "copy"
+
+    input:
+    tuple val(sample_id), path(avinput)
+    val(annovar)
+    val(humandb)
+
+    output:
+    tuple val(sample_id), path("${sample_id}_gatk_annotated*")
+
+    script:
+    """
+    perl ${annovar} ${avinput} ${humandb} -buildver hg38 -out ${sample_id}_gatk_annotated -remove -protocol refGene -operation g -nastring .
 
     """
 }
@@ -169,24 +302,36 @@ fastqc(reads)
 
 fastp_out = fastp(read_pairs)
 
-ref = Channel.fromPath(params.ref)
-bwa_input = fastp_out
-    .map{sample_id, r1, r2, html, json -> tuple(sample_id, [r1, r2]) }
+ref = file(params.ref)
+ref_fai = file(params.ref_fai)
+ref_dict = file(params.ref_dict)
+
+bwa_input = fastp_out.map{sample_id, r1, r2, html, json -> 
+    tuple(sample_id, [r1, r2]) 
+}
+
 align_out = bwa_align(bwa_input, ref)
 
 sam_bam_out = sam_bam(align_out)
 
 sorted_out = sorted_bam(sam_bam_out)
-
 index_out = bam_index(sorted_out)
 
-vcf_out = vcf(sorted_out, ref)
+add_read_groups_out = add_read_groups(sorted_out) 
+add_read_group_index(add_read_groups_out)
 
-avinput_out = convert_avinput(vcf_out, params.avinput)
+mark_duplicates_out = mark_duplicates(add_read_groups_out)
+mark_duplicates_index_out = mark_duplicates_index(mark_duplicates_out)
 
-annovar(avinput_out, Channel.value(params.annovar), Channel.value(params.humandb))
+bcftools_vcf_out = bcftools_vcf(sorted_out, ref)
+gatk_haplotype_vcf_out = gatk_haplotype_vcf(mark_duplicates_index_out, ref, ref_fai, ref_dict)
 
+avinput_bcf_out = convert_bcf_avinput(bcftools_vcf_out, params.avinput)
+avinput_gatk_out = convert_gatk_avinput(gatk_haplotype_vcf_out, params.avinput)
+
+bcf_annovar(avinput_bcf_out, Channel.value(params.annovar), Channel.value(params.humandb))
+gatk_annovar(avinput_gatk_out, Channel.value(params.annovar), Channel.value(params.humandb))
 }
     
     
-
+	
